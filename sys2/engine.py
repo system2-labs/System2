@@ -114,6 +114,7 @@ class System2Engine:
 
         # In-memory adapter cache: domain -> (encoder_state, sys2_instance)
         self.adapters: Dict[str, Tuple[Dict[str, torch.Tensor], System2]] = {}
+        self.adapter_scalings: Dict[str, float] = {}
         self.current_domain: Optional[str] = None
         self.current_sys2: Optional[System2] = None
 
@@ -161,6 +162,12 @@ class System2Engine:
         sys2.to(self.device)
         sys2.eval()
 
+        lc = state.get("lora_config", {}) if isinstance(state, dict) else {}
+        r_cfg = lc.get("r")
+        a_cfg = lc.get("alpha")
+        if not hasattr(self, "adapter_scalings"):
+            self.adapter_scalings = {}
+        self.adapter_scalings[domain] = float(a_cfg) / float(r_cfg) if (r_cfg and a_cfg) else 1.0
         self.adapters[domain] = (encoder_state, sys2)
         return encoder_state, sys2
 
@@ -172,7 +179,24 @@ class System2Engine:
 
             encoder_state, sys2 = self._load_adapter(domain)
             if encoder_state:
-                self.model.load_state_dict(encoder_state, strict=False)
+                scale = getattr(self, "adapter_scalings", {}).get(domain, 1.0)
+                non_lora: Dict[str, torch.Tensor] = {}
+                with torch.no_grad():
+                    for k, v in encoder_state.items():
+                        if k.endswith(".lora_A") or k.endswith(".lora_B"):
+                            mod_path, attr = k.rsplit(".", 1)
+                            mod = self.model.get_submodule(mod_path)
+                            t = v.to(device=self.device, dtype=mod.original.weight.dtype)
+                            cur = getattr(mod, attr)
+                            if cur.shape != t.shape:
+                                setattr(mod, attr, torch.nn.Parameter(t, requires_grad=False))
+                            else:
+                                cur.copy_(t)
+                            mod.scaling = scale
+                        else:
+                            non_lora[k] = v
+                if non_lora:
+                    self.model.load_state_dict(non_lora, strict=False)
             else:
                 # Reset LoRA B parameters to zero so previous domain adapter doesn't leak
                 with torch.no_grad():

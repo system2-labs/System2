@@ -536,7 +536,7 @@ def run_e2e_lora(domain: str, epochs: int = 3, batch_size: int = 16, max_len: in
 
 
 @app.function(image=image, gpu="L4", timeout=1800)
-def train_and_export_e1(domain: str, epochs: int = 4, batch_size: int = 16, max_len: int = 256, seed: int = 42, lora_r: int = 8, tau_min: float = 0.45, tau_max: float = 2.0, init_ckpt: str = "", lr_scale: float = 1.0, head_dropout: float = 0.1, weight_decay: float = 0.01, lambda_cand_margin: float = 0.0) -> dict:
+def train_and_export_e1(domain: str, epochs: int = 4, batch_size: int = 16, max_len: int = 256, seed: int = 42, lora_r: int = 8, tau_min: float = 0.45, tau_max: float = 2.0, init_ckpt: str = "", lr_scale: float = 1.0, head_dropout: float = 0.1, weight_decay: float = 0.01, lambda_cand_margin: float = 0.0, bert_model: str = "answerdotai/ModernBERT-Large-Instruct") -> dict:
     import io
     import numpy as np
     import torch
@@ -585,8 +585,9 @@ def train_and_export_e1(domain: str, epochs: int = 4, batch_size: int = 16, max_
     np.random.seed(seed)
     rng = np.random.default_rng(seed)
 
-    tokenizer, model = get_bert("answerdotai/ModernBERT-Large-Instruct")
+    tokenizer, model = get_bert(bert_model)
     model.to(device)
+    hidden_size = int(getattr(model.config, "hidden_size", 1024))
     for p in model.parameters():
         p.requires_grad = False
     apply_lora(model, r=lora_r, alpha=lora_r, num_layers=8)
@@ -603,6 +604,7 @@ def train_and_export_e1(domain: str, epochs: int = 4, batch_size: int = 16, max_
         judger_soft_emb=True, judger_soft_tau=1.0,
         decision_conf=True, decision_conf_mode="softmax",
         decision_conf_tau=0.75, decision_conf_alpha=0.3, decision_conf_learnable=True,
+        hidden_size=hidden_size,
     ).to(device)
 
     if init_ckpt:
@@ -728,7 +730,8 @@ def train_and_export_e1(domain: str, epochs: int = 4, batch_size: int = 16, max_
         "sys2": {k: v.cpu() for k, v in sys2.state_dict().items()},
         "lora": {k: v.cpu() for k, v in model.state_dict().items() if "lora_" in k},
         "lora_config": {"r": lora_r, "alpha": lora_r, "num_layers": 8, "train_norms": False},
-        "bert_model": "answerdotai/ModernBERT-Large-Instruct",
+        "bert_model": bert_model,
+        "hidden_size": hidden_size,
         "max_len": max_len,
         "dynamic_len": True,
         "ensemble_heads": True,
@@ -782,13 +785,13 @@ def train_and_export_e1(domain: str, epochs: int = 4, batch_size: int = 16, max_
 
 
 @app.local_entrypoint()
-def main(mode: str = "cached", domain: str = "physics_grounded_expanded", epochs: int = 8, max_runs: int = 9, max_len: int = 384, out: str = "", save_ckpt: str = "", lora_r: int = 8, init_ckpt: str = "", lr_scale: float = 1.0, head_dropout: float = 0.1, weight_decay: float = 0.01, lambda_cand_margin: float = 0.0, tau_min: float = 0.45, tau_max: float = 2.0):
+def main(mode: str = "cached", domain: str = "physics_grounded_expanded", epochs: int = 8, max_runs: int = 9, max_len: int = 384, out: str = "", save_ckpt: str = "", lora_r: int = 8, init_ckpt: str = "", lr_scale: float = 1.0, head_dropout: float = 0.1, weight_decay: float = 0.01, lambda_cand_margin: float = 0.0, tau_min: float = 0.45, tau_max: float = 2.0, bert_model: str = "answerdotai/ModernBERT-Large-Instruct"):
     if mode == "cached":
         res = run_cached_sweep.remote(domain=domain, epochs=epochs, max_len=max_len, max_runs=max_runs)
     elif mode == "e2e":
         res = run_e2e_lora.remote(domain=domain, epochs=epochs, max_len=max_len, max_runs=max_runs)
     elif mode == "export":
-        res = train_and_export_e1.remote(domain=domain, epochs=epochs, max_len=max_len, lora_r=lora_r, init_ckpt=init_ckpt, lr_scale=lr_scale, head_dropout=head_dropout, weight_decay=weight_decay, lambda_cand_margin=lambda_cand_margin, tau_min=tau_min, tau_max=tau_max)
+        res = train_and_export_e1.remote(domain=domain, epochs=epochs, max_len=max_len, lora_r=lora_r, init_ckpt=init_ckpt, lr_scale=lr_scale, head_dropout=head_dropout, weight_decay=weight_decay, lambda_cand_margin=lambda_cand_margin, tau_min=tau_min, tau_max=tau_max, bert_model=bert_model)
         raw_bytes = res.pop("ckpt_bytes")
         if save_ckpt:
             p = Path(save_ckpt)
