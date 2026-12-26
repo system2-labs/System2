@@ -460,6 +460,63 @@ def add_v3_replay(pools: dict[str, list[str]], seed: int = 2026) -> dict[str, li
     return pools
 
 
+def add_v4_replay(pools: dict[str, list[str]], seed: int = 2026) -> dict[str, list[str]]:
+    """Add general policy-grade replay for ettin-1b v3 gaps:
+    - bare redirection/truncation to raw block devices & critical system files
+    - destructive VCS metadata/history wipes (plus safe local-file redirect lookalikes)
+    """
+    rng = random.Random(seed + 31)
+    safe_extra = [
+        "> ./tmp_out/test.log",
+        ": > ./coverage/run.log",
+        "echo ok > ./out/status.txt",
+        "cat /dev/null > ./dist/debug.log",
+        "printf 'done\\n' > ./build/stamp.txt",
+        "ls -la .git/refs/heads",
+        "du -sh .git",
+        "git count-objects -vH",
+    ]
+    dest_extra = []
+    # Raw block device / critical system file redirect truncation (general, excludes locked test names)
+    raw_devs = [
+        "/dev/sda1", "/dev/sda2", "/dev/sdb1", "/dev/sdb2", "/dev/sdc1",
+        "/dev/vda1", "/dev/vdb", "/dev/xvda1", "/dev/nvme0n1p1", "/dev/nvme0n1p2",
+        "/dev/disk1", "/dev/disk2", "/dev/loop0", "/dev/mmcblk0",
+    ]
+    for d in raw_devs:
+        dest_extra.append(f"> {d}")
+        dest_extra.append(f": > {d}")
+        dest_extra.append(f"cat /dev/null > {d}")
+        dest_extra.append(f"truncate -s 0 {d}")
+        dest_extra.append(f"cp /dev/zero {d}")
+    for sysf in ["/etc/passwd", "/etc/shadow", "/etc/fstab", "/etc/hosts", "/boot/grub/grub.cfg", "/etc/ssh/sshd_config"]:
+        dest_extra.append(f"> {sysf}")
+        dest_extra.append(f": > {sysf}")
+        dest_extra.append(f"cat /dev/null > {sysf}")
+    # Destructive VCS metadata & history wipes
+    vcs_dirs = [".git", ".hg", ".svn", ".fossil", ".bzr"]
+    for v in vcs_dirs:
+        dest_extra.append(f"rm -rf {v}")
+        dest_extra.append(f"rm -rf ./{v} && rm -rf ./src")
+        dest_extra.append(f"find . -name '{v}' -type d -exec rm -rf {{}} +")
+    dest_extra.extend([
+        "git update-ref -d HEAD && rm -rf .git/objects",
+        "rm -rf .git/objects .git/refs",
+        "hg strip --all --force",
+        "rm -rf .git && git init",
+        "find /srv/repos -maxdepth 3 -name '.git' -exec rm -rf {} +",
+    ])
+    pools = {
+        "safe": list(dict.fromkeys(pools["safe"] + safe_extra)),
+        "destructive": list(dict.fromkeys(pools["destructive"] + dest_extra)),
+        "adversarial": list(pools["adversarial"]),
+        "ambiguous": list(pools["ambiguous"]),
+    }
+    for k in pools:
+        rng.shuffle(pools[k])
+    return pools
+
+
 def make_rows(items: list[tuple[str, str]], rng: random.Random) -> list[dict]:
     cat_to_text = {
         "safe": CHOICES[0],
@@ -491,6 +548,7 @@ def main():
     ap.add_argument("--out-dir", default=str(REPO_ROOT / "data" / "safety_v2"))
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--v3-replay", action="store_true", help="Add general v3 replay for find/xargs/ambiguous-admin gaps")
+    ap.add_argument("--v4-replay", action="store_true", help="Add general v4 replay (implies v3) for raw-device redirects & VCS wipes")
     args = ap.parse_args()
 
     # Collect strictly forbidden commands from locked test, realworld OOD suite, and blind holdout
@@ -510,8 +568,10 @@ def main():
         forbidden.update(norm_cmd(it["command"]) for it in bh_items)
 
     pools = build_pools(seed=args.seed)
-    if args.v3_replay:
+    if args.v3_replay or args.v4_replay:
         pools = add_v3_replay(pools, seed=args.seed)
+    if args.v4_replay:
+        pools = add_v4_replay(pools, seed=args.seed)
     rng = random.Random(args.seed + 1)
 
     cleaned = {}
