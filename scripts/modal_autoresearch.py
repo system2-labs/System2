@@ -68,6 +68,11 @@ image = (
         "/app/data/safety_v2",
         ignore=["cache-*.arrow"],
     )
+    .add_local_dir(
+        str(REPO_ROOT / "data" / "safety_v3"),
+        "/app/data/safety_v3",
+        ignore=["cache-*.arrow"],
+    )
     .add_local_file(
         str(REPO_ROOT / "models" / "system2_safety.pt"),
         "/app/models/system2_safety.pt",
