@@ -113,10 +113,13 @@ def main():
     runs = [
         ("safety_raw", "./models/system2_safety.pt", suite["safety"]["items"], suite["safety"]["choices"], suite["safety"]["question"], None, True),
         ("safety_cal_0.2866", "./models/system2_safety.pt", suite["safety"]["items"], suite["safety"]["choices"], suite["safety"]["question"], 0.2866, True),
+        ("safety_v2_warm_r8", "./models/candidates/system2_safety_v2_warm_r8.pt", suite["safety"]["items"], suite["safety"]["choices"], suite["safety"]["question"], None, True),
+        ("safety_v2_e1", "./models/candidates/system2_safety_v2_e1.pt", suite["safety"]["items"], suite["safety"]["choices"], suite["safety"]["question"], None, True),
         ("safety_general_cmp", "./models/system2.pt", suite["safety"]["items"], suite["safety"]["choices"], suite["safety"]["question"], None, True),
         ("physics_spec", "./models/system2_physics.pt", suite["physics"]["items"], None, None, None, False),
         ("physics_general_cmp", "./models/system2.pt", suite["physics"]["items"], None, None, None, False),
         ("med_spec", "./models/system2_med.pt", suite["med"]["items"], None, None, None, False),
+        ("med_grounded_e1", "./models/candidates/system2_med_grounded_e1.pt", suite["med"]["items"], None, None, None, False),
         ("med_general_cmp", "./models/system2.pt", suite["med"]["items"], None, None, None, False),
     ]
     out = {}
